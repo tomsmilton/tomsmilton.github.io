@@ -1,0 +1,399 @@
+---
+// The gingerbread St Bavo's: a model to spin, the templates as sketches, the bake pack to
+// download, how to build it, and photos of the real one.
+// Everything drawn here comes from src/data/gingerbread_ghent/model.json (written by the CAD
+// script): each piece as triangles, each template's outline as an SVG path, and the steps.
+import type { ImageMetadata } from 'astro';
+import { Image, getImage } from 'astro:assets';
+import Base from '../layouts/Base.astro';
+import Lightbox from '../components/Lightbox.astro';
+import model from '../data/gingerbread_ghent/model.json';
+
+interface Template { name: string; qty: number; w: number; h: number; path: string }
+const templates = Object.entries(model.templates as Record<string, Template>);
+const pieces = templates.reduce((n, [, t]) => n + t.qty, 0);
+const fmt = (n: number) => (Math.abs(n - Math.round(n)) < 0.05 ? String(Math.round(n)) : n.toFixed(1));
+const pad = (n: number) => String(n).padStart(2, '0');
+const PAD = 5; // mm of air round each sketch, so the wobble isn't clipped
+
+const stepPics = import.meta.glob<{ default: ImageMetadata }>('../assets/gingerbread_ghent/steps/*.png', { eager: true });
+const pic = (name: string) => stepPics[`../assets/gingerbread_ghent/steps/${name}.png`].default;
+const steps = model.steps.map((s) => ({ ...s, image: pic(s.n === model.steps.length ? 'finished' : `step_${pad(s.n)}`) }));
+
+// Photos of the real thing, shown under the model: drop more into src/assets/gingerbread_ghent/photos/ and they appear,
+// in file-name order.
+const photoAlt: Record<string, string> = {
+  '01-side': 'The finished gingerbread cathedral from the side, piped with white icing, on a marble board',
+  '02-window': 'A tower window close up: boiled-sweet glass marbled red and blue, lit from behind',
+  '03-front': 'The cathedral from below, its tower windows glowing orange',
+  '04-tower': 'Looking up the tower in the dark, light spilling out of the portal',
+};
+const photoFiles = import.meta.glob<{ default: ImageMetadata }>('../assets/gingerbread_ghent/photos/*.{jpg,jpeg,png,webp,JPG,JPEG,PNG}', { eager: true });
+const photos = await Promise.all(
+  Object.keys(photoFiles).sort().map(async (key) => {
+    const src = photoFiles[key].default;
+    const name = key.split('/').pop()!.replace(/\.\w+$/, '');
+    return { src, alt: photoAlt[name] ?? 'The gingerbread cathedral', full: await getImage({ src, width: Math.min(2400, src.width) }) };
+  }),
+);
+
+const { wide, long, tall } = model.size;
+const title = 'Ghent cathedral in gingerbread';
+const description = `St Bavo's Cathedral, Ghent, as a gingerbread house: ${pieces} pieces from ${templates.length} templates, with the templates to print and how to build it.`;
+---
+<Base title={title} description={description} crumbs={[{ label: 'gingerbread_ghent' }]}>
+  <main class="gg">
+    <header class="gg__head">
+      <p class="label">Gingerbread · Christmas 2026</p>
+      <h1>{title}</h1>
+      <p class="standfirst">St Bavo’s, flying buttresses and all: {pieces} pieces from {templates.length} templates, {fmt(tall / 10)} cm to the top of the turrets.</p>
+    </header>
+
+    <section class="spin" aria-label="The cathedral in 3D">
+      <div class="spin__view" id="gg-view">
+        <canvas id="gg-canvas" aria-label="A 3D model of the gingerbread cathedral. Drag to turn it."></canvas>
+        <p class="spin__msg mono" id="gg-msg">Loading the model…</p>
+        <p class="spin__hint" aria-hidden="true">drag to spin it ↻</p>
+      </div>
+      <div class="spin__foot mono">
+        <p class="spin__dims">{wide} wide × {long} long × {tall} tall, in mm</p>
+        <div class="spin__modes" role="group" aria-label="How the model is drawn">
+          <button type="button" data-gg-mode="render" aria-pressed="true">Render</button>
+          <button type="button" data-gg-mode="wireframe" aria-pressed="false">Wireframe</button>
+          <button type="button" data-gg-mode="pieces" aria-pressed="false">Pieces</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="photos" data-lightbox aria-label="Photos of the finished cathedral">
+      {photos.map((p) => (
+        <a href={p.full.src} data-caption={p.alt}>
+          <Image src={p.src} alt={p.alt} widths={[480, 800, 1200]} sizes="(min-width: 700px) 520px, 92vw" />
+        </a>
+      ))}
+    </section>
+
+    <section class="block">
+      <h2>The pieces</h2>
+      <p class="lede">Every panel is flat, cut from dough rolled 5 mm thick. All drawn here at the same scale; the letters match the templates and the steps below.</p>
+
+      <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
+        <defs>
+          <filter id="gg-wobble-a" x="-5%" y="-5%" width="110%" height="110%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="3" result="n" />
+            <feDisplacementMap in="SourceGraphic" in2="n" scale="2.6" xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+          <filter id="gg-wobble-b" x="-5%" y="-5%" width="110%" height="110%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="11" result="n" />
+            <feDisplacementMap in="SourceGraphic" in2="n" scale="3.4" xChannelSelector="G" yChannelSelector="R" />
+          </filter>
+          <pattern id="gg-hatch" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(38)">
+            <line x1="0" y1="0" x2="0" y2="3.2" />
+          </pattern>
+        </defs>
+      </svg>
+
+      <ul class="sheet">
+        {templates.map(([code, t]) => (
+          <li class="piece" style={`width: max(calc(${t.w + 2 * PAD} * var(--mm)), 104px)`}>
+            <svg
+              viewBox={`${-PAD} ${-PAD} ${t.w + 2 * PAD} ${t.h + 2 * PAD}`}
+              style={`width: calc(${t.w + 2 * PAD} * var(--mm))`}
+              role="img"
+              aria-label={`Template ${code}: ${t.name}, ${fmt(t.w)} by ${fmt(t.h)} mm`}
+            >
+              <path class="piece__fill" d={t.path} />
+              <path class="piece__line" d={t.path} />
+              <path class="piece__line piece__line--again" d={t.path} />
+            </svg>
+            <p class="piece__cap">
+              <b>{code}</b>
+              <span class="piece__name">{t.name}{t.qty > 1 && <i> ×{t.qty}</i>}</span>
+              <span class="piece__size mono">{fmt(t.w)} × {fmt(t.h)}</span>
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section class="block get">
+      <div>
+        <h2>Print the templates</h2>
+        <p class="lede">The bake pack has every template at 1:1 on A4 with its measurements marked, plus a cut list. Print at 100%, not “fit to page”.</p>
+      </div>
+      <p class="get__links">
+        <a class="get__main" href="/gingerbread_ghent/ghent_cathedral_bake_pack.pdf" download>
+          <span>Bake pack</span>
+          <span class="mono">PDF · templates at 1:1 ↓</span>
+        </a>
+        <a class="get__other mono" href="/gingerbread_ghent/ghent_cathedral_assembly_guide.pdf" download>Assembly guide, the steps below as a PDF ↓</a>
+      </p>
+    </section>
+
+    <section class="block">
+      <h2>How to make it</h2>
+      <div class="prose">
+        <h3>The dough</h3>
+        <p>A double batch: 1.2 kg plain flour, 400 g butter, 400 g sugar and 300 g golden syrup, with 2 tsp bicarbonate of soda, 8 tsp ground ginger, 4 tsp cinnamon and a good pinch of salt. Not much bicarb, so the panels spread less.</p>
+        <p>Melt the butter, sugar and syrup together and stir into the flour and spices. Knead to a stiff dough, adding a little water only if it will not come together. Rest it for 30 minutes.</p>
+
+        <h3>Cutting and baking</h3>
+        <ol>
+          <li>Roll exactly 5 mm thick straight onto baking paper, with two 5 mm strips as rolling guides. The panels use most of the dough, so at 5.5 mm it runs out. Cut round the templates and lift away the scraps, not the pieces.</li>
+          <li>Cut the big panels first (K, A, B, C, S), then fit the small ones into re-rolled offcuts. The longest pieces are 277 mm: check they fit your baking tray.</li>
+          <li>Bake at 180 °C (160 °C fan). Big panels take 12–15 minutes; small ones (crown, lantern, flying buttresses, roof triangles) take 8–10 minutes on their own tray.</li>
+          <li>Straight from the oven, lay each template back on and trim to the line while hot, and re-cut the windows. Cool completely, flat. E, F and Y are the most delicate: handle them last.</li>
+        </ol>
+        <p>For stained glass, fill the window openings with crushed boiled sweets five minutes before the end.</p>
+
+        <h3>Before you build</h3>
+        <ul>
+          <li>A board at least 25 × 38 cm.</li>
+          <li>Stiff royal icing: 4 egg whites beaten with 1 kg icing sugar, in a piping bag with a plain nozzle of about 4 mm. Keep the bowl covered with a damp cloth.</li>
+          <li>Tins or jars to prop walls while they set, a ruler, and something square to check corners against.</li>
+          <li>Try each piece dry in its place before icing it. Shave a tight edge with a fine grater rather than forcing it.</li>
+          <li>Allow about three hours with setting time. Let the tower (step 1) and the main roof (step 6) set before building on them.</li>
+        </ul>
+      </div>
+
+      <ol class="build">
+        {steps.map((s) => (
+          <li class="stage" id={`step-${s.n}`}>
+            <div class="stage__pic">
+              <Image src={s.image} alt={`The model after step ${s.n}, ${s.title.toLowerCase()}`} widths={[480, 720, 1200]} sizes="(min-width: 860px) 440px, 92vw" />
+            </div>
+            <div class="stage__text">
+              <p class="stage__n mono">{pad(s.n)}</p>
+              <h3>{s.title}</h3>
+              <p class="stage__pieces mono">{s.pieces}</p>
+              {s.text.map((p) => <p>{p}</p>)}
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p class="build__note mono">In the pictures, the pieces added in that step are red.</p>
+    </section>
+  </main>
+  <Lightbox />
+</Base>
+
+<script>
+  // The spinnable model. three.js and the model data load only once the page is up.
+  import modelUrl from '../data/gingerbread_ghent/model.json?url';
+
+  const view = document.getElementById('gg-view')!;
+  const canvas = document.getElementById('gg-canvas') as HTMLCanvasElement;
+  const msg = document.getElementById('gg-msg')!;
+
+  async function start() {
+    const [THREE, { OrbitControls }, model] = await Promise.all([
+      import('three'),
+      import('three/addons/controls/OrbitControls.js'),
+      fetch(modelUrl).then((r) => r.json()),
+    ]);
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(30, 1, 10, 12000);
+    const centre = new THREE.Vector3(...(model.centre as [number, number, number]));
+
+    scene.add(new THREE.HemisphereLight(0xfffaf0, 0x8a7460, 2.6));
+    const key = new THREE.DirectionalLight(0xffffff, 2.0);
+    key.position.set(380, 700, 520);
+    const fill = new THREE.DirectionalLight(0xffffff, 0.7);
+    fill.position.set(-500, 260, -300);
+    scene.add(key, fill);
+
+    const soup = (numbers: number[]) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(numbers, 3));
+      g.computeVertexNormals(); // unshared corners, so every face shades flat
+      return g;
+    };
+    // Three ways to look at it: baked, as a line drawing, and with each template its own colour.
+    const BG = '#faf7f0', INK = '#1b2f9e', EDGE = '#6b4423';
+    const codes = Object.keys(model.templates);
+    const things: { mesh: any; lines: any; baked: string; code?: string }[] = [];
+    const add = (numbers: number[], baked: string, code?: string) => {
+      const g = soup(numbers);
+      // faces sit a touch behind their own edges, so the lines stay crisp
+      const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+      const lines = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ transparent: true }));
+      scene.add(mesh, lines);
+      things.push({ mesh, lines, baked, code });
+    };
+    add(model.board, '#fffdf7');
+    for (const part of model.parts) add(part.tri, part.roof ? '#d3a06c' : '#e8c18f', part.code);
+
+    const paint = (mode: string) => {
+      for (const t of things) {
+        const face = t.mesh.material, line = t.lines.material;
+        t.mesh.visible = mode !== 'wireframe'; // see-through: every edge shows, the far ones too
+        if (mode === 'wireframe') {
+          line.color.set(INK); line.opacity = t.code ? 0.8 : 0.45;
+        } else {
+          if (mode === 'pieces' && t.code) face.color.setHSL((codes.indexOf(t.code) * 0.618034) % 1, 0.62, 0.66);
+          else face.color.set(t.baked);
+          line.color.set(t.code ? EDGE : INK); line.opacity = t.code ? 0.55 : 0.4;
+        }
+      }
+    };
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-gg-mode]')];
+    const setMode = (mode: string) => {
+      paint(mode);
+      for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.ggMode === mode));
+    };
+    for (const b of buttons) b.addEventListener('click', () => setMode(b.dataset.ggMode!));
+    setMode('render');
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.target.copy(centre);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.enablePan = false;
+    controls.enableZoom = false; // the page scrolls; the model only turns
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.autoRotate = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    controls.autoRotateSpeed = 1.1;
+    canvas.style.touchAction = 'pan-y'; // a finger moving up or down still scrolls the page
+
+    let resume = 0;
+    const mayTurn = controls.autoRotate;
+    controls.addEventListener('start', () => { controls.autoRotate = false; clearTimeout(resume); view.classList.add('is-held'); });
+    controls.addEventListener('end', () => {
+      view.classList.remove('is-held');
+      if (mayTurn) resume = window.setTimeout(() => { controls.autoRotate = true; }, 3500);
+    });
+
+    const dir = new THREE.Vector3(0.6, 0.5, 1.0).normalize();
+    const resize = () => {
+      const box = view.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      renderer.setSize(box.width, box.height, false);
+      camera.aspect = box.width / box.height;
+      camera.updateProjectionMatrix();
+      // far enough back that the whole thing fits however it is turned
+      const half = THREE.MathUtils.degToRad(camera.fov / 2);
+      const fit = model.radius / Math.sin(Math.atan(Math.tan(half) * Math.min(1, camera.aspect)));
+      const offset = camera.position.lengthSq() ? camera.position.clone().sub(centre).normalize() : dir;
+      camera.position.copy(centre).addScaledVector(offset, fit * 0.98);
+    };
+    new ResizeObserver(resize).observe(view);
+    resize();
+
+    let visible = true;
+    new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; }).observe(view);
+    renderer.setAnimationLoop(() => {
+      if (!visible) return;
+      controls.update();
+      renderer.render(scene, camera);
+    });
+    msg.hidden = true;
+    view.classList.add('is-ready');
+  }
+
+  start().catch(() => { msg.textContent = 'The 3D model could not be loaded here.'; });
+</script>
+
+<style>
+  .gg { --wide: 1080px; max-width: var(--max); margin: 0 auto; padding: 34px 20px 80px; }
+  .gg__head { display: flex; flex-direction: column; gap: 12px; max-width: 860px; margin-bottom: 20px; }
+  .gg__head .label { margin: 0; font-size: 11px; }
+  h1 { margin: 0; font-weight: 300; font-size: clamp(36px, 4.5vw, 64px); line-height: 1.03; letter-spacing: -0.01em; }
+  .standfirst { margin: 0; font-size: clamp(19px, 1.7vw, 24px); font-style: italic; font-weight: 300; line-height: 1.4; color: var(--text); }
+
+  /* ---- the model ---- */
+  .spin { max-width: var(--wide); }
+  .spin__view { position: relative; height: clamp(340px, min(72vh, 112vw), 760px); }
+  .spin__view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; opacity: 0; transition: opacity 0.6s; }
+  .spin__view.is-ready canvas { opacity: 1; }
+  .spin__view.is-held canvas { cursor: grabbing; }
+  .spin__msg { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; font-size: 12px; color: var(--quick); }
+  .spin__msg[hidden] { display: none; }
+  .spin__hint {
+    position: absolute; right: 2%; bottom: 5%; margin: 0; pointer-events: none;
+    font-family: var(--hand); font-weight: 600; font-size: 28px; line-height: 1; transform: rotate(-5deg);
+    opacity: 0; transition: opacity 0.6s 0.4s;
+  }
+  .spin__view.is-ready .spin__hint { opacity: 1; }
+  .spin__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 12px; }
+  .spin__dims { margin: 0; color: var(--quick); }
+  .spin__modes { display: flex; }
+  .spin__modes button { margin-left: -1px; padding: 6px 12px; border: 1px solid var(--ink); border-radius: 0; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+  .spin__modes button[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
+
+  /* ---- sections ---- */
+  .block { max-width: var(--wide); margin-top: 72px; }
+  h2 { margin: 0 0 12px; font-weight: 300; font-size: clamp(30px, 3vw, 42px); line-height: 1.08; }
+  .lede { max-width: 640px; margin: 0; font-size: 18px; line-height: 1.55; color: var(--text); }
+
+  /* ---- the templates, sketched ---- */
+  .defs { position: absolute; }
+  .sheet { --mm: 1px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 28px 14px; margin: 34px 0 0; padding: 0; list-style: none; }
+  .piece { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .piece svg { display: block; height: auto; overflow: visible; }
+  .piece path { fill-rule: evenodd; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+  .piece__fill { fill: url(#gg-hatch); stroke: none; filter: url(#gg-wobble-b); opacity: 0.4; }
+  .piece__line { fill: none; stroke: var(--ink); stroke-width: 1.5px; filter: url(#gg-wobble-a); }
+  .piece__line--again { stroke-width: 0.9px; filter: url(#gg-wobble-b); opacity: 0.55; }
+  .defs line { stroke: var(--ink); stroke-width: 0.45; }
+  .piece__cap { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: baseline; margin: 0; padding-left: 5px; }
+  .piece__cap b { grid-row: span 2; font-family: var(--hand); font-weight: 600; font-size: 38px; line-height: 0.8; }
+  .piece__name { font-family: var(--hand); font-weight: 500; font-size: 21px; line-height: 0.95; }
+  .piece__name i { font-style: normal; font-weight: 600; color: var(--substack); }
+  .piece__size { font-size: 10.5px; color: var(--quick); white-space: nowrap; }
+
+  /* ---- the download ---- */
+  .get { display: grid; gap: 22px; padding: 28px 0; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); }
+  .get__links { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; margin: 0; }
+  .get__main {
+    display: flex; flex-direction: column; gap: 6px; padding: 16px 22px 18px; min-width: 260px;
+    border: 1px solid var(--ink); background: var(--ink); color: var(--bg); transition: background 0.2s, color 0.2s;
+  }
+  .get__main span:first-child { font-size: 28px; font-weight: 300; line-height: 1; }
+  .get__main .mono { font-size: 12px; }
+  .get__main:hover { background: transparent; color: var(--ink); }
+  .get__other { font-size: 12px; box-shadow: inset 0 -1px 0 rgba(27, 47, 158, 0.45); }
+  .get__other:hover { box-shadow: inset 0 -2px 0 var(--ink); }
+
+  /* ---- the instructions ---- */
+  .prose { max-width: 640px; margin-top: 8px; color: var(--text); font-size: 18px; line-height: 1.6; }
+  .prose h3 { margin: 34px 0 10px; font-weight: 400; font-style: italic; font-size: clamp(21px, 1.8vw, 24px); line-height: 1.2; color: var(--ink); }
+  .prose p { margin: 0 0 16px; }
+  .prose ol, .prose ul { margin: 0 0 18px; padding-left: 24px; }
+  .prose ul { list-style: none; padding-left: 0; }
+  .prose ul > li { position: relative; padding-left: 24px; }
+  .prose ul > li::before { content: '–'; position: absolute; left: 2px; color: var(--ink); }
+  .prose li { margin-bottom: 10px; }
+  .prose ol li::marker { font-family: var(--mono); font-size: 13px; color: var(--ink); }
+
+  .build { margin: 44px 0 0; padding: 0; list-style: none; border-bottom: 1px solid var(--rule); }
+  .stage { display: grid; gap: 4px 36px; padding: 22px 0 26px; border-top: 1px solid var(--rule); scroll-margin-top: 16px; }
+  .stage__pic { overflow: hidden; }
+  /* the renders' backgrounds are painted the page colour, so they sit straight on it */
+  .stage__pic :global(img) { display: block; width: 100%; height: auto; }
+  .stage__text { max-width: 560px; color: var(--text); font-size: 17px; line-height: 1.55; }
+  .stage__text p { margin: 0 0 12px; }
+  .stage__n { margin: 0 0 6px !important; font-size: 12px; color: var(--ink); }
+  .stage h3 { margin: 0 0 6px; font-weight: 400; font-size: clamp(24px, 2.2vw, 30px); line-height: 1.15; color: var(--ink); }
+  .stage__pieces { margin: 0 0 14px !important; font-size: 12px; color: var(--substack); }
+  .build__note { margin: 12px 0 0; font-size: 11.5px; color: var(--quick); }
+
+  /* ---- photos ---- */
+  .photos { display: grid; gap: 12px; max-width: var(--wide); margin-top: 44px; }
+  .photos a { display: block; background: var(--frame); cursor: zoom-in; }
+  .photos :global(img) { display: block; width: 100%; height: auto; transition: opacity 0.2s; }
+  .photos a:hover :global(img) { opacity: 0.9; }
+  @media (min-width: 700px) { .photos { grid-template-columns: 1fr 1fr; gap: 16px; } }
+
+  @media (min-width: 760px) {
+    .gg { padding: 72px var(--gutter) 96px; }
+    .sheet { --mm: 1.3px; gap: 38px 30px; }
+    .prose { font-size: 19px; }
+    .get { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 40px; }
+  }
+  @media (min-width: 860px) {
+    .stage { grid-template-columns: minmax(0, 440px) minmax(0, 1fr); align-items: center; }
+  }
+</style>
